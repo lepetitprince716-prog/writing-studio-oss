@@ -15,7 +15,7 @@ A local writing studio for long-form fiction: single-user, binds `127.0.0.1` onl
 - **Sidebar and threads**: structured DTOs for the setting index, characters, writing status, and foreshadowing; WebSocket notifications for external edits; anchors, revisions, AI conversation threads and run records. The writer-facing DTO filters out content marked by the project's configured `authorOnlyMarkers` list — not a fixed literal string; the example vault uses the marker `"Author only"`, but the actual marker text is project-defined.
 - **Rewrite and versioning**: structured rewrites land in a read-only diff first; only after you confirm does the result reach the editor buffer, and the manuscript still needs an explicit save before it's written back to the vault. Pre-rewrite content, AI candidates, and saved content are all stored by SHA in the panel's SQLite, so version history can be diffed and restored.
 - **Canon conflict check**: `/api/projects/:pid/documents/:docId/conflict-check` is a live, registered route, and the web app ships a full panel for it (`ConflictFindingsPanel`). Beyond that one feature, letting the AI propose canon changes on its own is genuinely not implemented yet.
-- **Agent backends**: a built-in `echo` backend (no external CLI needed, works on any platform, good for smoke-testing) plus adapters for five external CLIs — Claude Code, Codex, OpenCode, Grok CLI, and Pi. The writer profile is granted equally to every external CLI, including Codex, whenever the binary, auth, and filesystem-sandbox conditions are met. The planner profile is currently fail-closed for every external CLI — it never invokes the CLI and never reads the vault.
+- **Agent backends**: a built-in `echo` backend (no external CLI needed, works on any platform, good for smoke-testing) plus adapters for five external CLIs — Claude Code, Codex, OpenCode, Grok CLI, and Pi. External CLIs can only use the writer profile for now; only `echo` supports the planner profile.
 - **WorldGraph relationship graph**: once a project declares a `graph` config, a read-only relationship graph becomes available; semantic relationships come only from explicit Markdown tables. The default view is a local 2D graph of entities related to the current document, switchable to a global 3D view or a paginated list with no WebGL. Author and writer-safe projections are each generated server-side, and graph data never enters the AI context automatically. Details in the [WorldGraph design doc](docs/design/2026-07-22-worldgraph.md).
 
 ## What you need
@@ -28,8 +28,8 @@ A local writing studio for long-form fiction: single-user, binds `127.0.0.1` onl
 ## Install
 
 ```bash
-git clone <this-repo-url>
-cd writing-studio
+git clone https://github.com/lepetitprince716-prog/writing-studio-oss.git
+cd writing-studio-oss
 corepack enable
 pnpm install
 ```
@@ -58,7 +58,7 @@ pnpm --filter @writing-studio/server create-project -- \
   --id my-novel --name "Project display name" --vault /absolute/path/to/your-vault --locale en
 ```
 
-`--locale` accepts `zh-CN` (default) or `en`. As noted above under "read these two things first", it only changes sidebar section headings (including the heading names WorldGraph uses to locate the stop-point section) and the lint rule pack — it will not turn the UI or the AI prompts into English. The skeleton's setting-index and character-card examples are placeholder markers only; once you fill in real content, or move an example out of its comment, remove the marker itself. A new project's writing-status "story stop" section starts empty: the planner sees the full relationship graph and a "no stop point yet" notice, and the writer-safe preview stays an empty projection. Only once you write an explicit chapter reference into the stop-point section does the writer projection start releasing content up to that point — creating a first chapter on its own does not advance the stop point.
+`--locale` accepts `zh-CN` (default) or `en`. It sets the skeleton's file names and headings, and which lint rules load. It does not turn the UI or the AI prompts into English. The skeleton's setting-index and character-card examples are placeholder markers only; once you fill in real content, or move an example out of its comment, remove the marker itself. A new project's writing-status "story stop" section starts empty: the planner sees the full relationship graph and a "no stop point yet" notice, and the writer-safe preview stays an empty projection. Only once you write an explicit chapter reference into the stop-point section does the writer projection start releasing content up to that point — creating a first chapter on its own does not advance the stop point.
 
 `vaultRoot` can be an absolute path, or a path relative to the directory `registry.json` lives in.
 
@@ -80,7 +80,7 @@ The vault's `.writing-studio/project.json` declares everything structural about 
   "graph": { "schemaVersion": 1 /* optional; declaring it enables the read-only relationship graph */ },
   "aiProfiles": {
     "writer": { "readable": ["globs the AI may read"], "forbidden": [], "contextSources": ["sidebar source ids auto-injected each turn"] },
-    "planner": { "readable": ["..."], "allowVaultBrowsing": true },
+    "planner": { /* required, same fields as writer; external CLIs do not use it yet, so copy the example */ },
     "defaultProfile": "writer"
   },
   "defaultAgentId": "default agent id, e.g. echo"
@@ -139,7 +139,6 @@ pnpm dev
 - Claude, OpenCode, and Grok's writer permission always depend on macOS's `sandbox-exec`. When `sandbox-exec` is unavailable (non-macOS, or a local environment where it doesn't work), `/api/agents` reports those CLIs as supporting no profile at all — it does not weaken the permission and run anyway.
 - Codex depends on `sandbox-exec` too in its default mode (`seatbelt`), same rule as above. `WRITING_STUDIO_CODEX_SANDBOX` accepts `seatbelt` (default) or `native`. `native` uses Codex's own permission profile instead of wrapping it in `sandbox-exec` at all — including on macOS — so in `native` mode, whether `sandbox-exec` is usable or whether the host is macOS has no bearing on what `/api/agents` reports. That trade-off (isolation becomes whatever Codex's own sandbox provides) should only be turned on after you've verified it yourself; see [SECURITY.md](SECURITY.md).
 - The Pi backend never goes through `sandbox-exec` and works on any platform — but that also means it relies entirely on the `pi` CLI's own sandboxing and permission model. Whatever isolation that CLI provides is all writing-studio has.
-- The planner profile is currently fail-closed for every external CLI: it never invokes the CLI and never reads the vault.
 
 The model catalog is just a hint for the selector, not a server-side allowlist. To override an agent's preset model list, add `agent-models.json` in the panel's data directory (`WRITING_STUDIO_DATA_DIR`, `data/` by default):
 

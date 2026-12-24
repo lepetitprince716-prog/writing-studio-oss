@@ -15,7 +15,7 @@
 - **侧栏与线程**：设定索引、角色、写作状态、伏笔的结构化 DTO；外部改动的 WebSocket 通知；锚点、修订、AI 对话线程与运行记录。writer 视角的 DTO 会过滤掉项目配置的 `authorOnlyMarkers` 列表标记的作者专属内容（不是某个固定字符串——示例 vault 里用的标记是 `"Author only"`，实际文本由项目自定义）。
 - **改写与版本**：结构化改写先进入只读 diff，用户确认后才落进编辑器 buffer；正文仍需再次显式保存才写回 vault。改写前内容、AI 候选、保存内容都按 SHA 存进面板 SQLite，版本历史可对比、可恢复。
 - **canon 冲突检查**：`/api/projects/:pid/documents/:docId/conflict-check` 是一条已注册的实际路由，web 端有完整面板（`ConflictFindingsPanel`）。这条线之外，「AI 自动提出设定变更建议」目前确实没有实现。
-- **Agent 后端**：内置 `echo`（无需外部 CLI，任意平台可用，适合冒烟测试）以及对 Claude Code、Codex、OpenCode、Grok CLI、Pi 五个外部 CLI 的适配。写手（writer）profile 在满足二进制、鉴权和文件系统沙箱条件时对所有外部 CLI 一视同仁地开放，含 Codex；规划（planner）profile 对所有外部 CLI 目前一律 fail-closed，不会调用 CLI 也不会读 vault。
+- **Agent 后端**：内置 `echo`（无需外部 CLI，任意平台可用，适合冒烟测试）以及对 Claude Code、Codex、OpenCode、Grok CLI、Pi 五个外部 CLI 的适配。外部 CLI 目前只能用写手（writer）profile；规划（planner）profile 只有 `echo` 支持。
 - **WorldGraph 关系图**：项目声明 `graph` 配置后启用只读关系图，语义关系只来自显式 Markdown 表格；默认是当前文档相关实体的局部 2D 图，可切到全局 3D 或无 WebGL 的分页列表。作者视角与 writer 安全视角分别由服务端生成，图数据不会自动进入 AI 上下文。细节见 [WorldGraph 设计文档](docs/design/2026-07-22-worldgraph.md)。
 
 ## 你需要什么
@@ -28,8 +28,8 @@
 ## 安装
 
 ```bash
-git clone <this-repo-url>
-cd writing-studio
+git clone https://github.com/lepetitprince716-prog/writing-studio-oss.git
+cd writing-studio-oss
 corepack enable
 pnpm install
 ```
@@ -58,7 +58,7 @@ pnpm --filter @writing-studio/server create-project -- \
   --id my-novel --name "项目显示名" --vault /absolute/path/to/your-vault --locale zh-CN
 ```
 
-`--locale` 接受 `zh-CN`（默认）或 `en`；参见上面「先看这两条」——它只改变侧栏小节标题（含 WorldGraph 用来定位停点段落的标题名）和 lint 规则包这两处，不会让界面或 AI 提示词变成英文。骨架里的设定索引与角色卡示例条目只是待填标记，填入真实内容或把示例复制到注释外之后请删掉标记本身。新项目的写作状态停点默认为空：planner 能看到完整关系图，外加一条「还没有停点」的提示；writer 安全投影在停点解析出来之前始终是空的。只有在停点段落写入明确的章节引用后，writer 投影才会开始放出截至该处的内容——单独新建第一章不会自动推进停点。
+`--locale` 接受 `zh-CN`（默认）或 `en`；它决定骨架里的文件名和标题，以及用哪套 lint 规则，不会让界面或 AI 提示词变成英文。骨架里的设定索引与角色卡示例条目只是待填标记，填入真实内容或把示例复制到注释外之后请删掉标记本身。新项目的写作状态停点默认为空：planner 能看到完整关系图，外加一条「还没有停点」的提示；writer 安全投影在停点解析出来之前始终是空的。只有在停点段落写入明确的章节引用后，writer 投影才会开始放出截至该处的内容——单独新建第一章不会自动推进停点。
 
 `vaultRoot` 可以写绝对路径，也可以写相对 `registry.json` 所在目录的路径。
 
@@ -80,7 +80,7 @@ vault 内的 `.writing-studio/project.json` 声明这个项目的一切结构性
   "graph": { "schemaVersion": 1 /* 可选，声明后启用只读关系图 */ },
   "aiProfiles": {
     "writer": { "readable": ["允许 AI 读取的 glob"], "forbidden": [], "contextSources": ["自动注入的侧栏数据源 id"] },
-    "planner": { "readable": ["..."], "allowVaultBrowsing": true },
+    "planner": { /* 必填，字段同 writer；外部 CLI 目前用不到，照抄示例即可 */ },
     "defaultProfile": "writer"
   },
   "defaultAgentId": "默认使用的 agent id，如 echo"
@@ -139,7 +139,6 @@ pnpm dev
 - Claude、OpenCode、Grok 的写手权限始终依赖 macOS 的 `sandbox-exec`；`sandbox-exec` 不可用（非 macOS，或本机环境不支持）时，`/api/agents` 会把这些 CLI 报成不支持任何 profile，不会弱化权限继续跑。
 - Codex 默认模式（`seatbelt`）同样依赖 `sandbox-exec`，规则同上。`WRITING_STUDIO_CODEX_SANDBOX` 接受 `seatbelt`（默认）或 `native`；`native` 使用 Codex 自身的 permission profile、完全不再套外层 `sandbox-exec`——包括在 macOS 上——所以 `native` 模式下 `sandbox-exec` 是否可用、当前平台是不是 macOS，都不影响 `/api/agents` 报出的可用性。这个权衡（隔离效果变成 Codex 自己的沙箱）应只在你自己验证过之后再启用，细节见 [SECURITY.md](SECURITY.md)。
 - Pi 后端不经过 `sandbox-exec`，在任意平台都可用，但也因此完全依赖 `pi` 这个 CLI 自己的沙箱与权限机制——它提供多少隔离，writing-studio 就只有多少。
-- 所有外部 CLI 的 planner（规划）profile 目前一律 fail-closed，不调用 CLI，不读 vault。
 
 模型目录只是选择器提示，不是白名单。想覆盖某个 agent 的预设模型列表，在面板数据目录（`WRITING_STUDIO_DATA_DIR`，默认 `data/`）新增 `agent-models.json`：
 

@@ -42,7 +42,7 @@ This runs three stages in sequence, and stops at the first one that fails:
 2. `pnpm build` — production build for each workspace that has one.
 3. `pnpm test` — the full test suite across all workspaces.
 
-CI's `macos-14` lane runs this same `pnpm verify` command — a clean local
+CI's `macos-15` lane runs this same `pnpm verify` command — a clean local
 run is a good predictor of a clean run on that lane. A second, cheaper
 `ubuntu-latest` lane also runs on every push/PR, but only `pnpm -r typecheck`
 plus the contract and web test suites; it does not build and does not run

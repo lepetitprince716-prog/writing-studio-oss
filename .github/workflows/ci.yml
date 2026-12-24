@@ -46,9 +46,7 @@ jobs:
         run: corepack enable
       - name: Install dependencies
         run: pnpm install --frozen-lockfile
+      # The layout speed benchmark is off here: hosted runners share their CPU.
+      # CONTRIBUTING.md says how to run it on an idle machine.
       - name: Verify
         run: pnpm verify
-        env:
-          # Dedicated runner has exclusive CPU, so run the wall-clock layout
-          # benchmark that local shared runs skip by default.
-          WRITING_STUDIO_PERF: '1'

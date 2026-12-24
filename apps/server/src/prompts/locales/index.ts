@@ -4,7 +4,6 @@ import { ZH_CN_PROMPT_BUNDLE } from './zh-CN.js';
 export function promptBundleForLocale(
   localePreset: ProjectConfig['localePreset'],
 ): PromptBundle {
-  // The en pack lands in T3. Until then, every preset intentionally preserves
-  // the current zh-CN model-facing bytes.
+  // Only Chinese prompts exist today, so every preset uses them.
   return ZH_CN_PROMPT_BUNDLE;
 }

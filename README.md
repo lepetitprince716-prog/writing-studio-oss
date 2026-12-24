@@ -6,30 +6,30 @@
 
 ## 先看这两条
 
-- **界面只有简体中文，没有语言切换。** 服务端的 `localePreset` 只影响侧栏部分小节标题、WorldGraph 据此定位写作状态里的停点段落、以及 lint 内置规则包，不影响 React 界面本身的文案，也不影响 AI 系统提示词——提示词无论 `localePreset` 设成什么都固定是中文（见 `apps/server/src/prompts/locales/index.ts`）。不认识中文界面就别 clone 了。
-- **没有身份验证。** 服务端只绑定 loopback 并校验 Origin，这不是身份验证：同一台机器上的任何其他进程都能直接读写你的 vault，也能用你配置的 AI CLI 花掉你的账号额度。威胁模型与边界见 [SECURITY.md](SECURITY.md)。
+- **界面和 AI 提示词只有简体中文。** 项目配置里的 `localePreset` 只影响侧栏小节标题和 lint 规则（`en` 没有内置规则）。
+- **没有身份验证。** 面板只在本机监听，但同一台机器上的其他进程都能读写你的 vault，也能用你配置的 AI CLI 花掉你的账号额度。详见 [SECURITY.md](SECURITY.md)。
 
 ## 这是什么
 
-- **vault 编辑与草稿**：服务端按项目配置解析章节树；只有正文树、草稿目录、项目显式声明的侧栏 Markdown 文件，以及 `graph.relationsFile` 指向的关系图文件，能走文档 API——四类都可读可写，写入统一走同一套按 SHA256 校验的乐观锁。草稿目录由配置项 `draftsDir` 决定，写入 vault 内、与 Obsidian 双向可见。
-- **侧栏与线程**：设定索引、角色、写作状态、伏笔的结构化 DTO；外部改动的 WebSocket 通知；锚点、修订、AI 对话线程与运行记录。writer 视角的 DTO 会过滤掉项目配置的 `authorOnlyMarkers` 列表标记的作者专属内容（不是某个固定字符串——示例 vault 里用的标记是 `"Author only"`，实际文本由项目自定义）。
-- **改写与版本**：结构化改写先进入只读 diff，用户确认后才落进编辑器 buffer；正文仍需再次显式保存才写回 vault。改写前内容、AI 候选、保存内容都按 SHA 存进面板 SQLite，版本历史可对比、可恢复。
-- **canon 冲突检查**：`/api/projects/:pid/documents/:docId/conflict-check` 是一条已注册的实际路由，web 端有完整面板（`ConflictFindingsPanel`）。这条线之外，「AI 自动提出设定变更建议」目前确实没有实现。
-- **Agent 后端**：内置 `echo`（无需外部 CLI，任意平台可用，适合冒烟测试）以及对 Claude Code、Codex、OpenCode、Grok CLI、Pi 五个外部 CLI 的适配。写手（writer）profile 在满足二进制、鉴权和文件系统沙箱条件时对所有外部 CLI 一视同仁地开放，含 Codex；规划（planner）profile 对所有外部 CLI 目前一律 fail-closed，不会调用 CLI 也不会读 vault。
-- **WorldGraph 关系图**：项目声明 `graph` 配置后启用只读关系图，语义关系只来自显式 Markdown 表格；默认是当前文档相关实体的局部 2D 图，可切到全局 3D 或无 WebGL 的分页列表。作者视角与 writer 安全视角分别由服务端生成，图数据不会自动进入 AI 上下文。细节见 [WorldGraph 设计文档](docs/design/2026-07-22-worldgraph.md)。
+- **vault 编辑与草稿**：面板按项目配置列出章节树，可以改正文、草稿、你声明的侧栏文件和关系表。文件在别处改过时，保存会被拦下，不会覆盖。草稿也写在 vault 里，Obsidian 能看到。
+- **侧栏**：显示设定索引、角色、写作状态和伏笔，文件在别处改动后会自动刷新。标为作者专属的内容不会放进写手 AI 的上下文，标记文字由 `authorOnlyMarkers` 配置。
+- **改写与版本**：AI 改写先以对比形式显示，你确认后才进编辑器，再保存才写回 vault。改写前后和保存过的内容都有记录，可以对比和恢复。
+- **设定冲突检查**：让 AI 对照设定检查当前章节，把矛盾列在面板里。
+- **AI 后端**：支持 Claude Code、Codex、OpenCode、Grok CLI 和 Pi。内置的 `echo` 不需要外部程序，适合先试一遍流程。外部 CLI 目前只能用写手（writer）profile；规划（planner）profile 只有 `echo` 支持。
+- **关系图**：项目配置了 `graph` 后，用图显示人物、地点等之间的关系。关系只来自你写的 Markdown 表格。默认显示与当前文档相关的局部 2D 图，可以切到全局 3D 图或列表。图数据不会自动交给 AI。写法见[关系表说明](docs/design/2026-07-22-worldgraph.md)。
 
 ## 你需要什么
 
 - Node.js ≥ 22
 - pnpm 11.5.2（仓库用 Corepack 声明了精确版本，`corepack enable` 后自动拿到对应版本）
 - 一个想拿来写作的 Markdown vault（没有也行，仓库自带最小示例）
-- macOS，如果你要用 Claude、OpenCode、Grok 写作——这三个 CLI 的写手权限始终依赖 macOS 专有的 `sandbox-exec`（Seatbelt），非 macOS 平台上不会被虚报成可用。Codex 默认（`seatbelt` 模式）同样依赖它；把 `WRITING_STUDIO_CODEX_SANDBOX` 设成 `native` 可以换成 Codex 自身的 permission profile、从而不再要求 macOS，但隔离效果随之变成 Codex 自己的沙箱，见 [SECURITY.md](SECURITY.md)。`echo`、`pi` 不受此限制，任意平台可用
+- macOS，如果你要用 Claude、OpenCode、Grok 或默认模式的 Codex 写作：它们靠 macOS 的 `sandbox-exec` 隔离文件访问。`echo`、`pi` 和 `WRITING_STUDIO_CODEX_SANDBOX=native` 的 Codex 不限平台，隔离程度见 [SECURITY.md](SECURITY.md)
 
 ## 安装
 
 ```bash
-git clone <this-repo-url>
-cd writing-studio
+git clone https://github.com/lepetitprince716-prog/writing-studio-oss.git
+cd writing-studio-oss
 corepack enable
 pnpm install
 ```
@@ -43,7 +43,9 @@ cp data/registry.example.json data/registry.json
 pnpm dev
 ```
 
-`registry.example.json` 默认启用仓库自带的最小示例 vault（`examples/basic-vault`）：一章正文、一份设定索引、一张角色卡、一份写作状态记录、一份两节点的关系网，全部是自描述占位内容，不是任何真实小说。写作状态文件不是装饰性的——`graph.stopSourceId` 指向它，缺了这份文件关系图会无法解析停点，请求 writer 安全视角会直接报错。想从空列表开始，把这条目的 `enabled` 改成 `false`。
+然后在浏览器打开 `http://localhost:5183`。
+
+`registry.example.json` 默认启用仓库自带的最小示例 vault（`examples/basic-vault`）：一章正文、一份设定索引、一张角色卡、一份写作状态记录、一份两节点的关系网，全部是占位内容。请保留写作状态文件：`graph.stopSourceId` 指向它，缺了它，关系图的 writer 视角会报错。想从空列表开始，把这条目的 `enabled` 改成 `false`。
 
 ## 指向你自己的 vault
 
@@ -58,7 +60,7 @@ pnpm --filter @writing-studio/server create-project -- \
   --id my-novel --name "项目显示名" --vault /absolute/path/to/your-vault --locale zh-CN
 ```
 
-`--locale` 接受 `zh-CN`（默认）或 `en`；参见上面「先看这两条」——它只改变侧栏小节标题（含 WorldGraph 用来定位停点段落的标题名）和 lint 规则包这两处，不会让界面或 AI 提示词变成英文。骨架里的设定索引与角色卡示例条目只是待填标记，填入真实内容或把示例复制到注释外之后请删掉标记本身。新项目的写作状态停点默认为空：planner 能看到完整关系图，外加一条「还没有停点」的提示；writer 安全投影在停点解析出来之前始终是空的。只有在停点段落写入明确的章节引用后，writer 投影才会开始放出截至该处的内容——单独新建第一章不会自动推进停点。
+`--locale` 接受 `zh-CN`（默认）或 `en`；它决定骨架里的文件名和标题，以及用哪套 lint 规则，不会让界面或 AI 提示词变成英文。骨架里的设定索引与角色卡示例条目只是待填标记，填入真实内容或把示例复制到注释外之后请删掉标记本身。新项目的写作状态停点默认为空：这时作者视角能看到完整关系图和一条「还没有停点」的提示，writer 视角是空的。在停点段落写入章节引用后，writer 视角才显示截至该章的内容；只新建章节不会推进停点。
 
 `vaultRoot` 可以写绝对路径，也可以写相对 `registry.json` 所在目录的路径。
 
@@ -66,7 +68,7 @@ pnpm --filter @writing-studio/server create-project -- \
 
 ## 配置一个项目
 
-vault 内的 `.writing-studio/project.json` 声明这个项目的一切结构性设定，常用字段（下面是节选，不是可直接复制落盘、通过 schema 校验的完整文件——完整字段见文末链接）：
+vault 内的 `.writing-studio/project.json` 描述项目结构。下面是常用字段的节选，不能直接当完整文件用；完整示例在 `examples/basic-vault/.writing-studio/project.json`：
 
 ```jsonc
 {
@@ -80,7 +82,7 @@ vault 内的 `.writing-studio/project.json` 声明这个项目的一切结构性
   "graph": { "schemaVersion": 1 /* 可选，声明后启用只读关系图 */ },
   "aiProfiles": {
     "writer": { "readable": ["允许 AI 读取的 glob"], "forbidden": [], "contextSources": ["自动注入的侧栏数据源 id"] },
-    "planner": { "readable": ["..."], "allowVaultBrowsing": true },
+    "planner": { /* 必填，字段同 writer；外部 CLI 目前用不到，照抄示例即可 */ },
     "defaultProfile": "writer"
   },
   "defaultAgentId": "默认使用的 agent id，如 echo"
@@ -90,13 +92,13 @@ vault 内的 `.writing-studio/project.json` 声明这个项目的一切结构性
 几个安全相关的字段值得记住：
 
 - `aiProfiles.<name>.readable` / `forbidden`：glob allow/deny，deny 始终优先。
-- `contextSources`：每轮自动注入模型上下文的侧栏数据源，内容统一经 writer DTO 过滤，原始文本源不能自动注入。
+- `contextSources`：每轮自动注入模型上下文的侧栏数据源，作者专属内容会先被过滤，`plain` 类型的数据源不能自动注入。
 - `lint`：自定义 style 规则、按 id 禁用内置规则、替换成语堆叠检测词表。
 - `graph`：需要自己的 `schemaVersion`（当前 1）、关系文件路径，以及可解析停点的数据源 id；不配置就不暴露关系图入口。
 
 写作状态数据源（`sidebarSources` 里 `parserConfig.kind` 为 `writingStatus` 的条目）按 `parserConfig.sectionHeadings` 里的标题名去写作状态文件里找对应小节；不写这个字段时，各小节按 `localePreset` 对应语言的默认标题匹配（`zh-CN` 下故事线小节默认标题是「故事线」，其余小节同理）。如果你的写作状态文件用了别的标题——不管是历史遗留还是自定义习惯——把实际标题填进 `sectionHeadings.storylines`（以及其他对应字段：`stopPoint`、`activeForeshadow`、`characterOneLiners`、`redLines`、`expressionBaseline`），解析才认得出来。
 
-完整字段和默认值以 `examples/basic-vault/.writing-studio/project.json` 与 `packages/contract` 里的 zod schema 为准。
+全部字段以 `packages/contract` 里的 zod schema 为准。
 
 ## 运行
 
@@ -134,12 +136,7 @@ WRITING_STUDIO_PI_PATH=/path/to/pi \
 pnpm dev
 ```
 
-`/api/agents` 返回每个 CLI 的实时探测结果，选择器只会启用真正可用的组合，不会虚报。几个要点：
-
-- Claude、OpenCode、Grok 的写手权限始终依赖 macOS 的 `sandbox-exec`；`sandbox-exec` 不可用（非 macOS，或本机环境不支持）时，`/api/agents` 会把这些 CLI 报成不支持任何 profile，不会弱化权限继续跑。
-- Codex 默认模式（`seatbelt`）同样依赖 `sandbox-exec`，规则同上。`WRITING_STUDIO_CODEX_SANDBOX` 接受 `seatbelt`（默认）或 `native`；`native` 使用 Codex 自身的 permission profile、完全不再套外层 `sandbox-exec`——包括在 macOS 上——所以 `native` 模式下 `sandbox-exec` 是否可用、当前平台是不是 macOS，都不影响 `/api/agents` 报出的可用性。这个权衡（隔离效果变成 Codex 自己的沙箱）应只在你自己验证过之后再启用，细节见 [SECURITY.md](SECURITY.md)。
-- Pi 后端不经过 `sandbox-exec`，在任意平台都可用，但也因此完全依赖 `pi` 这个 CLI 自己的沙箱与权限机制——它提供多少隔离，writing-studio 就只有多少。
-- 所有外部 CLI 的 planner（规划）profile 目前一律 fail-closed，不调用 CLI，不读 vault。
+面板会逐个探测这些 CLI，只让你选当前可用的。
 
 模型目录只是选择器提示，不是白名单。想覆盖某个 agent 的预设模型列表，在面板数据目录（`WRITING_STUDIO_DATA_DIR`，默认 `data/`）新增 `agent-models.json`：
 
@@ -161,19 +158,13 @@ pnpm test         # contract + server + web 全部工作区的测试
 pnpm verify       # typecheck → build → test，按顺序跑
 ```
 
-CI 有两条 lane：`macos-14` lane 跑的就是完整 `pnpm verify`（typecheck → build → test），是权威的全量校验；`ubuntu-latest` lane 每次 push/PR 都跑，但只执行 `pnpm -r typecheck` 加 contract、web 两个工作区的测试，不 build、也不跑 server 测试（server 的 Seatbelt 沙箱测试需要 macOS）。本地想复现哪条 lane，对应跑 `pnpm verify` 或按上面的范围手动跑子集。
-
-`apps/server` 里有一部分测试直接练习 macOS 的 Seatbelt 沙箱，在非 macOS 平台或本机 `sandbox-exec` 不可用时会自我跳过；测试整体通过、但有条目显示 skipped 是预期结果，不代表覆盖率下降。
-
-图布局的墙钟性能基准默认 skip（共享 CPU 环境下不稳定），独占机器上设 `WRITING_STUDIO_PERF=1` 启用；CI 的 macOS lane 已经默认开启。
-
-三个测试文件（`apps/server/test/context.test.ts`、`apps/server/test/sidebar.test.ts`、`packages/contract/test/schemas.test.ts`）还会读 `WRITING_STUDIO_LOCAL_VAULT`。设成你自己一个真实 vault 的绝对路径，这几个文件会额外跑一组针对那个 vault 的冒烟检查；不设就干净跳过——同样不是覆盖率下降，只是个大多数贡献者不需要配的可选项。
+有些测试只在 macOS 上运行，在其他平台显示 skipped 是正常的。可选的测试开关见 [CONTRIBUTING.md](CONTRIBUTING.md)。
 
 ## 参考文档
 
 - [SECURITY.md](SECURITY.md) — 威胁模型、身份验证边界、沙箱平台限制、AI CLI 凭据模型
 - [CONTRIBUTING.md](CONTRIBUTING.md) — 开发环境、`pnpm verify`、工作区结构
-- [docs/design/2026-07-22-worldgraph.md](docs/design/2026-07-22-worldgraph.md) — WorldGraph 关系图的 Markdown 正典格式、时间语义、安全投影
+- [docs/design/2026-07-22-worldgraph.md](docs/design/2026-07-22-worldgraph.md) — 关系图的 Markdown 表格怎么写、时间和可见性字段的含义、`graph` 配置
 - [docs/design/2026-07-24-context-menu.md](docs/design/2026-07-24-context-menu.md) — 面板内右键菜单的组件、定位与各交互面规范
 - `examples/basic-vault/` — 最小可运行的 vault 模板，含项目配置示例
 

@@ -34,7 +34,7 @@ jobs:
         run: pnpm --filter @writing-studio/contract --filter @writing-studio/web test
 
   verify:
-    runs-on: macos-14
+    runs-on: macos-15
     # Bound runaway runs: macOS minutes are billed at 10x.
     timeout-minutes: 30
     steps:
@@ -46,9 +46,7 @@ jobs:
         run: corepack enable
       - name: Install dependencies
         run: pnpm install --frozen-lockfile
+      # The layout speed benchmark is off here: hosted runners share their CPU.
+      # CONTRIBUTING.md says how to run it on an idle machine.
       - name: Verify
         run: pnpm verify
-        env:
-          # Dedicated runner has exclusive CPU, so run the wall-clock layout
-          # benchmark that local shared runs skip by default.
-          WRITING_STUDIO_PERF: '1'

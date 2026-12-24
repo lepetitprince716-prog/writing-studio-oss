@@ -67,9 +67,14 @@ expected on Linux, Windows, or a macOS machine without a usable
 `sandbox-exec` — it does not mean coverage was lost, only that the
 platform-specific tests were not applicable.
 
-A separate, unrelated set of tests skip on an opt-in environment variable
-rather than a platform check — see `WRITING_STUDIO_LOCAL_VAULT` under the
-Tests section of the README for what it does and which files read it.
+Two environment variables turn on optional tests:
+
+- `WRITING_STUDIO_PERF=1` runs the graph-layout speed benchmark. Use it on a
+  machine that is otherwise idle.
+- `WRITING_STUDIO_LOCAL_VAULT=/absolute/path/to/a/vault` adds smoke checks
+  against a vault of your own in `apps/server/test/context.test.ts`,
+  `apps/server/test/sidebar.test.ts` and
+  `packages/contract/test/schemas.test.ts`.
 
 ## `packages/contract` is the shared source of truth
 

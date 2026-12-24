@@ -6,24 +6,24 @@ A local writing studio for long-form fiction: single-user, binds `127.0.0.1` onl
 
 ## Read these two things first
 
-- **The web UI is Simplified Chinese only, with no locale switch.** The server's `localePreset` setting only affects a handful of sidebar section headings (WorldGraph uses those same heading names to locate the writing-status stop point), and which lint rule pack loads — it does not affect the React UI's copy, and it does not affect the AI system prompts, which stay Chinese regardless of what `localePreset` is set to (see `apps/server/src/prompts/locales/index.ts`). If you can't read a Chinese interface, know that before you clone.
-- **There is no authentication.** The server binds loopback only and checks the `Origin` header, but that is not authentication: any other process on the same machine has full read/write access to your vault, and can spend your AI account's credits through whatever CLI you've configured. See [SECURITY.md](SECURITY.md) for the full threat model.
+- **The interface and the AI prompts are in Simplified Chinese only.** The `localePreset` setting in the project config only affects sidebar section headings and lint rules (`en` has no built-in rules).
+- **There is no authentication.** The panel listens on this machine only, but any other process on the same machine can read and write your vault, and can spend your AI account's credits through the CLI you configured. See [SECURITY.md](SECURITY.md).
 
 ## What it is
 
-- **Vault editing and drafts**: the server parses a project-configured chapter tree; only the manuscript tree, the drafts directory, sidebar Markdown files a project explicitly declares, and the file `graph.relationsFile` points at go through the document API — all four are readable and writable, and writes all go through the same SHA256-checked optimistic lock. The drafts directory is config-driven (`draftsDir`), written inside the vault, and visible to Obsidian in both directions.
-- **Sidebar and threads**: structured DTOs for the setting index, characters, writing status, and foreshadowing; WebSocket notifications for external edits; anchors, revisions, AI conversation threads and run records. The writer-facing DTO filters out content marked by the project's configured `authorOnlyMarkers` list — not a fixed literal string; the example vault uses the marker `"Author only"`, but the actual marker text is project-defined.
-- **Rewrite and versioning**: structured rewrites land in a read-only diff first; only after you confirm does the result reach the editor buffer, and the manuscript still needs an explicit save before it's written back to the vault. Pre-rewrite content, AI candidates, and saved content are all stored by SHA in the panel's SQLite, so version history can be diffed and restored.
-- **Canon conflict check**: `/api/projects/:pid/documents/:docId/conflict-check` is a live, registered route, and the web app ships a full panel for it (`ConflictFindingsPanel`). Beyond that one feature, letting the AI propose canon changes on its own is genuinely not implemented yet.
-- **Agent backends**: a built-in `echo` backend (no external CLI needed, works on any platform, good for smoke-testing) plus adapters for five external CLIs — Claude Code, Codex, OpenCode, Grok CLI, and Pi. External CLIs can only use the writer profile for now; only `echo` supports the planner profile.
-- **WorldGraph relationship graph**: once a project declares a `graph` config, a read-only relationship graph becomes available; semantic relationships come only from explicit Markdown tables. The default view is a local 2D graph of entities related to the current document, switchable to a global 3D view or a paginated list with no WebGL. Author and writer-safe projections are each generated server-side, and graph data never enters the AI context automatically. Details in the [WorldGraph design doc](docs/design/2026-07-22-worldgraph.md).
+- **Vault editing and drafts**: the panel lists the chapter tree your project config describes. You can edit the manuscript, drafts, the sidebar files you declare, and the relationship tables. If a file changed elsewhere, the save is stopped instead of overwriting it. Drafts are written inside the vault, so Obsidian sees them too.
+- **Sidebar**: shows the setting index, characters, writing status, and foreshadowing, and refreshes when the files change elsewhere. Content marked as author-only is left out of the writer AI's context; the marker text is set by `authorOnlyMarkers`.
+- **Rewrites and versions**: an AI rewrite is shown as a comparison first. It enters the editor only after you confirm, and the vault only after you save. The text before and after a rewrite and every save are recorded, so you can compare and restore versions.
+- **Canon conflict check**: the AI checks the current chapter against your setting notes and lists contradictions in the panel.
+- **AI backends**: works with Claude Code, Codex, OpenCode, Grok CLI, and Pi. The built-in `echo` backend needs no external program and is good for a first try. External CLIs can only use the writer profile for now; only `echo` supports the planner profile.
+- **Relationship graph**: once a project has a `graph` config, a graph shows how characters, places, and so on relate. Relationships come only from Markdown tables you write. The default is a local 2D graph around the current document, and you can switch to a global 3D graph or a list. Graph data is not given to the AI automatically. See [how to write the tables](docs/design/2026-07-22-worldgraph.md) (in Chinese).
 
 ## What you need
 
 - Node.js >= 22
 - pnpm 11.5.2 (the repo pins the exact version via Corepack; `corepack enable` picks it up automatically)
 - A Markdown vault you want to write in (not required up front — the repo ships a minimal example)
-- macOS, if you want to use Claude, OpenCode, or Grok — those three CLIs' writer permission always depends on macOS's `sandbox-exec` (Seatbelt), and they will not be misreported as available on other platforms. Codex depends on it too by default (`seatbelt` mode); setting `WRITING_STUDIO_CODEX_SANDBOX=native` swaps that for Codex's own permission profile and drops the macOS requirement, trading it for isolation that's only as good as Codex's own sandbox — see [SECURITY.md](SECURITY.md). `echo` and `pi` are exempt from this and work on any platform
+- macOS, if you want to write with Claude, OpenCode, Grok, or Codex in its default mode: they rely on macOS's `sandbox-exec` to restrict file access. `echo`, `pi`, and Codex with `WRITING_STUDIO_CODEX_SANDBOX=native` work on any platform; see [SECURITY.md](SECURITY.md) for how far each is isolated
 
 ## Install
 
@@ -43,7 +43,9 @@ cp data/registry.example.json data/registry.json
 pnpm dev
 ```
 
-`registry.example.json` enables the repo's minimal example vault (`examples/basic-vault`) by default: one manuscript chapter, one setting index, one character card, one writing-status record, and a two-node relationship graph, all self-describing placeholder content — none of it is real story material. The writing-status file is not decoration — `graph.stopSourceId` points at it, and without it the graph can't resolve a stop point, so requesting the writer-safe view throws. To start from an empty list instead, set that entry's `enabled` to `false`.
+Then open `http://localhost:5183` in your browser.
+
+`registry.example.json` enables the repo's minimal example vault (`examples/basic-vault`) by default: one manuscript chapter, one setting index, one character card, one writing-status record, and a two-node relationship graph, all placeholder content. Keep the writing-status file: `graph.stopSourceId` points at it, and without it the graph's writer view returns an error. To start from an empty list instead, set that entry's `enabled` to `false`.
 
 ## Pointing at your own vault
 
@@ -58,7 +60,7 @@ pnpm --filter @writing-studio/server create-project -- \
   --id my-novel --name "Project display name" --vault /absolute/path/to/your-vault --locale en
 ```
 
-`--locale` accepts `zh-CN` (default) or `en`. It sets the skeleton's file names and headings, and which lint rules load. It does not turn the UI or the AI prompts into English. The skeleton's setting-index and character-card examples are placeholder markers only; once you fill in real content, or move an example out of its comment, remove the marker itself. A new project's writing-status "story stop" section starts empty: the planner sees the full relationship graph and a "no stop point yet" notice, and the writer-safe preview stays an empty projection. Only once you write an explicit chapter reference into the stop-point section does the writer projection start releasing content up to that point — creating a first chapter on its own does not advance the stop point.
+`--locale` accepts `zh-CN` (default) or `en`. It sets the skeleton's file names and headings, and which lint rules load. It does not turn the UI or the AI prompts into English. The skeleton's setting-index and character-card examples are placeholder markers only; once you fill in real content, or move an example out of its comment, remove the marker itself. A new project's writing-status "story stop" section starts empty: the author view shows the full graph with a "no stop point yet" notice, and the writer view is empty. Once you write a chapter reference into the stop-point section, the writer view shows content up to that chapter. Creating a chapter alone does not move the stop point.
 
 `vaultRoot` can be an absolute path, or a path relative to the directory `registry.json` lives in.
 
@@ -66,7 +68,7 @@ After hand-writing or editing `project.json`, you can validate it on its own wit
 
 ## Configuring a project
 
-The vault's `.writing-studio/project.json` declares everything structural about a project. Common fields (this is an excerpt, not a complete file that would pass schema validation as-is — see the full field list linked at the end of this file):
+The vault's `.writing-studio/project.json` describes the project's structure. Below is an excerpt of the common fields, not a complete file; the full example is `examples/basic-vault/.writing-studio/project.json`:
 
 ```jsonc
 {
@@ -90,13 +92,13 @@ The vault's `.writing-studio/project.json` declares everything structural about 
 A few security-relevant fields worth knowing:
 
 - `aiProfiles.<name>.readable` / `forbidden`: glob allow/deny lists; deny always wins.
-- `contextSources`: sidebar sources auto-injected into model context each turn; content is uniformly filtered through the writer DTO, and raw-text sources can never be auto-injected.
+- `contextSources`: sidebar sources auto-injected into model context each turn; author-only content is filtered out first, and `plain` sources cannot be auto-injected.
 - `lint`: custom style rules, disabling built-in rules by id, replacing the idiom-stacking word list.
 - `graph`: needs its own `schemaVersion` (currently 1), the relationship file path, and a data source id that resolves the stop point; if unset, no graph entry point is exposed anywhere.
 
 The writing-status data source (the `sidebarSources` entry whose `parserConfig.kind` is `writingStatus`) looks up each section in the writing-status file by the heading name in `parserConfig.sectionHeadings`. Leave that field unset and each section matches its `localePreset` locale's default heading instead (under `zh-CN`, the storylines section defaults to the heading 故事线; the other sections work the same way). If your writing-status file uses a different heading — whether from an older convention or your own habit — put the actual heading text into `sectionHeadings.storylines` (and the matching field for any other section: `stopPoint`, `activeForeshadow`, `characterOneLiners`, `redLines`, `expressionBaseline`) so parsing recognizes it.
 
-The full field list and defaults live in `examples/basic-vault/.writing-studio/project.json` and the zod schemas in `packages/contract`.
+The zod schemas in `packages/contract` define every field.
 
 ## Running it
 
@@ -134,11 +136,7 @@ WRITING_STUDIO_PI_PATH=/path/to/pi \
 pnpm dev
 ```
 
-`/api/agents` reports live probe results for each CLI, and the selector only enables combinations that are actually available — it never overstates availability. A few points worth knowing:
-
-- Claude, OpenCode, and Grok's writer permission always depend on macOS's `sandbox-exec`. When `sandbox-exec` is unavailable (non-macOS, or a local environment where it doesn't work), `/api/agents` reports those CLIs as supporting no profile at all — it does not weaken the permission and run anyway.
-- Codex depends on `sandbox-exec` too in its default mode (`seatbelt`), same rule as above. `WRITING_STUDIO_CODEX_SANDBOX` accepts `seatbelt` (default) or `native`. `native` uses Codex's own permission profile instead of wrapping it in `sandbox-exec` at all — including on macOS — so in `native` mode, whether `sandbox-exec` is usable or whether the host is macOS has no bearing on what `/api/agents` reports. That trade-off (isolation becomes whatever Codex's own sandbox provides) should only be turned on after you've verified it yourself; see [SECURITY.md](SECURITY.md).
-- The Pi backend never goes through `sandbox-exec` and works on any platform — but that also means it relies entirely on the `pi` CLI's own sandboxing and permission model. Whatever isolation that CLI provides is all writing-studio has.
+The panel probes each CLI and only lets you pick the ones available right now.
 
 The model catalog is just a hint for the selector, not a server-side allowlist. To override an agent's preset model list, add `agent-models.json` in the panel's data directory (`WRITING_STUDIO_DATA_DIR`, `data/` by default):
 
@@ -160,19 +158,13 @@ pnpm test         # tests across every workspace: contract + server + web
 pnpm verify       # typecheck → build → test, in order
 ```
 
-CI runs two lanes: the `macos-14` lane runs the full `pnpm verify` (typecheck → build → test) and is the authoritative full check. A `ubuntu-latest` lane runs on every push/PR too, but only `pnpm -r typecheck` plus the contract and web test suites — no build, and no server tests, since the server's Seatbelt sandbox tests need macOS. To reproduce either lane locally, run `pnpm verify` or the matching subset by hand.
-
-Some `apps/server` tests exercise the macOS Seatbelt sandbox directly and skip themselves on any non-macOS platform, or where `sandbox-exec` isn't usable locally. An overall passing run with some entries reported as skipped is expected — it's not lost coverage, just tests that don't apply to your platform.
-
-The graph-layout wall-clock performance benchmark is skipped by default (unreliable under shared CPU); set `WRITING_STUDIO_PERF=1` on a dedicated machine to enable it. CI's macOS lane already sets it.
-
-Three test files (`apps/server/test/context.test.ts`, `apps/server/test/sidebar.test.ts`, `packages/contract/test/schemas.test.ts`) also read `WRITING_STUDIO_LOCAL_VAULT`. Point it at the absolute path of your own real vault and each of them runs an extra smoke check against it; leave it unset and they skip cleanly — again, not lost coverage, just an opt-in check most contributors don't need to set up.
+Some tests only run on macOS; seeing them skipped on other platforms is normal. Optional test switches are in [CONTRIBUTING.md](CONTRIBUTING.md).
 
 ## Reference docs
 
 - [SECURITY.md](SECURITY.md) — threat model, the authentication boundary, sandbox platform limits, the AI CLI credential model
 - [CONTRIBUTING.md](CONTRIBUTING.md) — dev setup, `pnpm verify`, workspace layout
-- [docs/design/2026-07-22-worldgraph.md](docs/design/2026-07-22-worldgraph.md) — the WorldGraph relationship graph's Markdown canon format, time semantics, and safe projections
+- [docs/design/2026-07-22-worldgraph.md](docs/design/2026-07-22-worldgraph.md) — how to write the relationship tables, what the time and visibility fields mean, and the `graph` config (in Chinese)
 - [docs/design/2026-07-24-context-menu.md](docs/design/2026-07-24-context-menu.md) — the panel's shared context-menu component, positioning, and per-surface behavior
 - `examples/basic-vault/` — a minimal, runnable vault template with a sample project config
 
